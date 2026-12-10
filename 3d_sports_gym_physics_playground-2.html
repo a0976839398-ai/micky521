@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Sports Gym Physics Playground — WebXR & Mobile</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #111827;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* HUD Overlay for Phone & Desktop Mode */
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* Top Status Pill */
+    #status-bar {
+      position: absolute;
+      top: max(14px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f8fafc;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+      max-width: 92vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      flex-shrink: 0;
+    }
+
+    .status-dot.warn {
+      background: #f59e0b;
+    }
+
+    /* Desktop Controls Hint */
+    #desktop-hint {
+      position: absolute;
+      top: 54px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(248, 250, 252, 0.75);
+      background: rgba(15, 23, 42, 0.5);
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+
+    @media (hover: none) and (pointer: coarse) {
+      #desktop-hint {
+        display: none;
+      }
+    }
+
+    /* Left Touch Zone for NippleJS Joystick */
+    #joystick-zone {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 46vw;
+      height: 46vh;
+      max-width: 300px;
+      max-height: 300px;
+      pointer-events: auto;
+      z-index: 12;
+    }
+
+    /* Right Touch Zone for Camera Drag */
+    #camera-zone {
+      position: absolute;
+      right: 0;
+      top: 0;
+      width: 56vw;
+      height: 100vh;
+      pointer-events: auto;
+      z-index: 11;
+    }
+
+    /* Action Buttons (Jump & Throw) on Bottom Right */
+    #action-buttons {
+      position: absolute;
+      right: max(18px, env(safe-area-inset-right));
+      bottom: max(22px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      z-index: 15;
+      pointer-events: auto;
+    }
+
+    .action-btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      transition: transform 0.08s ease, filter 0.1s ease;
+    }
+
+    .action-btn:active,
+    .action-btn.pressed {
+      transform: scale(0.91);
+      filter: brightness(1.18);
+    }
+
+    #btn-throw {
+      background: linear-gradient(135deg, rgba(249, 115, 22, 0.88), rgba(234, 88, 12, 0.92));
+    }
+
+    #btn-jump {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.88), rgba(2, 132, 199, 0.92));
+    }
+
+    .btn-icon {
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    /* WebXR Button Container so VRButton & ARButton never overlap */
+    #xr-buttons {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end;
+      pointer-events: auto;
+    }
+
+    /* Override Three.js default fixed positioning on VRButton / ARButton when inside #xr-buttons */
+    #xr-buttons button {
+      position: static !important;
+      width: auto !important;
+      min-width: 112px;
+      padding: 9px 14px !important;
+      border-radius: 10px !important;
+      font-family: inherit !important;
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.04em !important;
+      background: rgba(15, 23, 42, 0.85) !important;
+      color: #f8fafc !important;
+      border: 1px solid rgba(255, 255, 255, 0.25) !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+      backdrop-filter: blur(8px);
+      cursor: pointer;
+    }
+
+    #xr-buttons button:hover {
+      background: rgba(30, 41, 59, 0.95) !important;
+    }
+  </style>
+
+  <!-- Import Map for Three.js 0.160.0 and Cannon-ES via jsDelivr -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+  <!-- NippleJS for responsive virtual thumbstick -->
+  <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.10.1/dist/nipplejs.min.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- WebXR Entry Buttons (Auto-hidden by Three.js if unsupported) -->
+  <div id="xr-buttons"></div>
+
+  <!-- Phone & Desktop HUD -->
+  <div id="hud">
+    <div id="status-bar">
+      <span class="status-dot" id="status-dot"></span>
+      <span id="status-text">Gym Ready • Loading model.glb...</span>
+    </div>
+    <div id="desktop-hint">WASD: Walk • Mouse Drag: Orbit • Space: Jump • F: Throw</div>
+
+    <div id="joystick-zone" aria-label="Movement Joystick"></div>
+    <div id="camera-zone" aria-label="Camera Look Area"></div>
+
+    <div id="action-buttons">
+      <button id="btn-throw" class="action-btn" type="button" aria-label="Throw Ball">
+        <span class="btn-icon">🏀</span>
+        <span>Throw</span>
+      </button>
+      <button id="btn-jump" class="action-btn" type="button" aria-label="Jump">
+        <span class="btn-icon">⬆️</span>
+        <span>Jump</span>
+      </button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { VRButton } from 'three/addons/webxr/VRButton.js';
+    import { ARButton } from 'three/addons/webxr/ARButton.js';
+    import * as CANNON from 'cannon-es';
+
+    // ============================================================================
+    // 1. CONFIGURATION & GLOBAL STATE
+    // ============================================================================
+    const CONFIG = {
+      arenaSize: 34,             // 34m x 34m indoor sports gymnasium
+      wallHeight: 8.5,
+      gravity: -9.82,
+      maxThrownBalls: 15,        // FIFO limit for thrown balls
+      phoneWalkSpeed: 6.2,       // m/s in third-person phone/desktop mode
+      vrWalkSpeed: 2.8,          // Slower comfortable speed in VR
+      jumpVelocity: 6.6,
+      throwSpeed: 16.5,
+      snapTurnAngle: THREE.MathUtils.degToRad(30),
+      pedestalHeight: 0.9,
+      pedestalRadius: 0.95,
+      targetModelHeight: 1.2     // Scale model.glb to ~1.2m tall
+    };
+
+    const state = {
+      xrMode: 'none',            // 'none' | 'vr' | 'ar'
+      moveInput: { x: 0, z: 0 }, // Normalized movement input (-1..1)
+      keys: {},
+      camYaw: 0,                 // Horizontal orbit angle around player
+      camPitch: 0.34,            // Vertical pitch angle
+      camDistance: 5.4,
+      isDraggingCam: false,
+      dragPointerId: null,
+      lastPointer: { x: 0, y: 0 },
+      snapTurnReady: true,       // Hysteresis lock for VR 30-degree snap turn
+      prevButtonA: false,
+      prevTrigger: [false, false]
+    };
+
+    // Collections for syncing Three.js meshes with Cannon-ES bodies
+    const dynamicObjects = [];   // { mesh, body }
+    const thrownBalls = [];      // FIFO queue capped at CONFIG.maxThrownBalls
+    const environmentGroup = new THREE.Group(); // Hidden during AR passthrough
+
+    // UI References
+    const hudEl = document.getElementById('hud');
+    const statusDotEl = document.getElementById('status-dot');
+    const statusTextEl = document.getElementById('status-text');
+
+    function setStatus(message, isWarning = false) {
+      statusTextEl.textContent = message;
+      statusDotEl.classList.toggle('warn', isWarning);
+    }
+
+    // ============================================================================
+    // 2. THREE.JS RENDERER, SCENE, CAMERA & RIG SETUP
+    // ============================================================================
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth || document.documentElement.clientWidth || 800, window.innerHeight || document.documentElement.clientHeight || 600);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+
+    // Enable WebXR with local-floor so real floor aligns with y = 0
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const defaultBackground = new THREE.Color(0x1e293b);
+    const defaultFog = new THREE.FogExp2(0x1e293b, 0.013);
+    scene.background = defaultBackground;
+    scene.fog = defaultFog;
+    scene.add(environmentGroup);
+
+    // Camera inside 'rig' group so we can move & snap-turn the XR player seamlessly
+    // Note: Keep rig at (0,0,0) in Phone Mode so camera orbit coordinates stay aligned with world space
+    const rig = new THREE.Group();
+    rig.position.set(0, 0, 0);
+    scene.add(rig);
+
+    const camera = new THREE.PerspectiveCamera(
+      65,
+      (window.innerWidth || 800) / (window.innerHeight || 600),
+      0.1,
+      120
+    );
+    camera.position.set(0, 3.2, 10.5);
+    rig.add(camera);
+
+    // ============================================================================
+    // 3. LIGHTING (GYMNASIUM OVERHEAD + HEMISPHERE FILL)
+    // ============================================================================
+    const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x334155, 0.95);
+    hemiLight.position.set(0, 20, 0);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.45);
+    dirLight.position.set(10, 18, 12);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024); // Balanced for mobile & Quest
+    dirLight.shadow.camera.near = 2;
+    dirLight.shadow.camera.far = 45;
+    const d = 18;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    scene.add(dirLight);
+
+    // Secondary fill light from opposite court side
+    const fillLight = new THREE.DirectionalLight(0xbae6fd, 0.45);
+    fillLight.position.set(-12, 12, -10);
+    scene.add(fillLight);
+
+    // ============================================================================
+    // 4. CANNON-ES PHYSICS WORLD & MATERIALS
+    // ============================================================================
+    const world = new CANNON.World();
+    world.gravity.set(0, CONFIG.gravity, 0);
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.allowSleep = true; // Let resting objects sleep for mobile performance
+
+    const groundMat = new CANNON.Material('ground');
+    const ballMat = new CANNON.Material('ball');
+    const propMat = new CANNON.Material('prop');
+    const playerMat = new CANNON.Material('player');
+
+    // High restitution between balls and floor/walls/props
+    world.addContactMaterial(new CANNON.ContactMaterial(groundMat, ballMat, {
+      friction: 0.35,
+      restitution: 0.82
+    }));
+    world.addContactMaterial(new CANNON.ContactMaterial(ballMat, ballMat, {
+      friction: 0.25,
+      restitution: 0.88
+    }));
+    world.addContactMaterial(new CANNON.ContactMaterial(propMat, ballMat, {
+      friction: 0.3,
+      restitution: 0.72
+    }));
+    world.addContactMaterial(new CANNON.ContactMaterial(groundMat, propMat, {
+      friction: 0.55,
+      restitution: 0.25
+    }));
+    world.addContactMaterial(new CANNON.ContactMaterial(groundMat, playerMat, {
+      friction: 0.0,
+      restitution: 0.0
+    }));
+    world.addContactMaterial(new CANNON.ContactMaterial(propMat, playerMat, {
+      friction: 0.1,
+      restitution: 0.0
+    }));
+
+    // ============================================================================
+    // 5. PROCEDURAL TEXTURES (HARDWOOD COURT & SPORTS BALLS)
+    // ============================================================================
+    function createGymFloorTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 1024;
+      const ctx = canvas.getContext('2d');
+
+      // Base maple wood tone
+      ctx.fillStyle = '#c68b53';
+      ctx.fillRect(0, 0, 1024, 1024);
+
+      // Hardwood planks
+      const rows = 32;
+      const cols = 8;
+      const rowH = 1024 / rows;
+      const colW = 1024 / cols;
+
+      for (let r = 0; r < rows; r++) {
+        const offset = (r % 2) * (colW * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const shade = ((r * 7 + c * 13) % 5) - 2;
+          ctx.fillStyle = `rgb(${198 + shade * 5}, ${139 + shade * 4}, ${83 + shade * 3})`;
+          ctx.fillRect(c * colW + offset + 1, r * rowH + 1, colW - 2, rowH - 2);
+        }
+      }
+
+      // Court boundary & markings
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(44, 44, 936, 936);
+
+      // Center court line & circle
+      ctx.beginPath();
+      ctx.moveTo(44, 512);
+      ctx.lineTo(980, 512);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(512, 512, 115, 0, Math.PI * 2);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      // Three-point arcs at top and bottom
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.arc(512, 44, 290, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(512, 980, 290, 1.12 * Math.PI, 1.88 * Math.PI);
+      ctx.stroke();
+
+      // Key / Paint areas
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
+      ctx.fillRect(392, 44, 240, 210);
+      ctx.strokeRect(392, 44, 240, 210);
+
+      ctx.fillRect(392, 770, 240, 210);
+      ctx.strokeRect(392, 770, 240, 210);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+
+    function createBasketballTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(0, 0, 256, 128);
+
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(0, 64);
+      ctx.lineTo(256, 64);
+      ctx.moveTo(64, 0);
+      ctx.lineTo(64, 128);
+      ctx.moveTo(192, 0);
+      ctx.lineTo(192, 128);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createBeachOrDodgeballTexture(primary, stripe) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = primary;
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = stripe;
+      ctx.fillRect(0, 44, 256, 40);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const ballTextures = [
+      createBasketballTexture(),
+      createBeachOrDodgeballTexture('#f8fafc', '#2563eb'),
+      createBeachOrDodgeballTexture('#facc15', '#dc2626'),
+      createBeachOrDodgeballTexture('#10b981', '#f8fafc')
+    ];
+
+    // ============================================================================
+    // 6. SPORTS GYM ENVIRONMENT (FLOOR, WALLS, HOOPS, BLEACHERS, PEDESTAL)
+    // ============================================================================
+    // Physics Ground Plane at y = 0 (always active, even in AR)
+    const groundBody = new CANNON.Body({
+      mass: 0,
+      material: groundMat,
+      shape: new CANNON.Plane()
+    });
+    groundBody.quaternion.setFromEuler(-Math.PI / 2, 0, 0);
+    world.addBody(groundBody);
+
+    // Visual Gym Hardwood Floor (hidden in AR)
+    const floorGeo = new THREE.PlaneGeometry(CONFIG.arenaSize, CONFIG.arenaSize);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: createGymFloorTexture(),
+      roughness: 0.42,
+      metalness: 0.05
+    });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    environmentGroup.add(floorMesh);
+
+    // Perimeter Walls (Physics + Visuals)
+    const halfArena = CONFIG.arenaSize / 2;
+    const wallThickness = 0.8;
+    const lowerWallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const upperWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+
+    const wallConfigs = [
+      { x: 0, z: -halfArena, rotY: 0 },
+      { x: 0, z: halfArena, rotY: Math.PI },
+      { x: -halfArena, z: 0, rotY: Math.PI / 2 },
+      { x: halfArena, z: 0, rotY: -Math.PI / 2 }
+    ];
+
+    wallConfigs.forEach((cfg) => {
+      // Static Physics Wall
+      const wallBody = new CANNON.Body({
+        mass: 0,
+        material: groundMat,
+        shape: new CANNON.Box(new CANNON.Vec3(halfArena + 1, CONFIG.wallHeight / 2, wallThickness / 2))
+      });
+      wallBody.position.set(cfg.x, CONFIG.wallHeight / 2, cfg.z);
+      wallBody.quaternion.setFromEuler(0, cfg.rotY, 0);
+      world.addBody(wallBody);
+
+      // Visual Wall Group (hidden in AR)
+      const wallGroup = new THREE.Group();
+      wallGroup.position.set(cfg.x, 0, cfg.z);
+      wallGroup.rotation.y = cfg.rotY;
+
+      const lowerMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(CONFIG.arenaSize, 2.6, wallThickness),
+        lowerWallMat
+      );
+      lowerMesh.position.y = 1.3;
+      lowerMesh.receiveShadow = true;
+      wallGroup.add(lowerMesh);
+
+      const trimMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(CONFIG.arenaSize, 0.22, wallThickness + 0.06),
+        trimMat
+      );
+      trimMesh.position.y = 2.65;
+      wallGroup.add(trimMesh);
+
+      const upperMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(CONFIG.arenaSize, CONFIG.wallHeight - 2.75, wallThickness),
+        upperWallMat
+      );
+      upperMesh.position.y = 2.75 + (CONFIG.wallHeight - 2.75) / 2;
+      upperMesh.receiveShadow = true;
+      wallGroup.add(upperMesh);
+
+      environmentGroup.add(wallGroup);
+    });
+
+    // Basketball Hoops on North (-Z) and South (+Z) Walls
+    function createBasketballHoop(zPos, rotY) {
+      const hoopGroup = new THREE.Group();
+      hoopGroup.position.set(0, 0, zPos);
+      hoopGroup.rotation.y = rotY;
+
+      // Support pole
+      const pole = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 3.6, 0.28),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 })
+      );
+      pole.position.set(0, 1.8, -0.5);
+      pole.castShadow = true;
+      hoopGroup.add(pole);
+
+      // Backboard
+      const backboard = new THREE.Mesh(
+        new THREE.BoxGeometry(1.9, 1.15, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 })
+      );
+      backboard.position.set(0, 3.35, 0.15);
+      backboard.castShadow = true;
+      hoopGroup.add(backboard);
+
+      // Red shooter square
+      const square = new THREE.Mesh(
+        new THREE.BoxGeometry(0.65, 0.45, 0.09),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+      );
+      square.position.set(0, 3.22, 0.155);
+      hoopGroup.add(square);
+
+      // Orange Rim
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.28, 0.025, 10, 24),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, metalness: 0.4, roughness: 0.3 })
+      );
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, 3.05, 0.52);
+      hoopGroup.add(rim);
+
+      environmentGroup.add(hoopGroup);
+    }
+
+    createBasketballHoop(-halfArena + 1.1, 0);
+    createBasketballHoop(halfArena - 1.1, Math.PI);
+
+    // Bleachers & Gym Benches along East/West Edges (Decorations)
+    function createSideBleachers(xPos, rotY) {
+      const bleacherGroup = new THREE.Group();
+      bleacherGroup.position.set(xPos, 0, 0);
+      bleacherGroup.rotation.y = rotY;
+
+      const plankMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.5 });
+
+      for (let tier = 0; tier < 3; tier++) {
+        const seat = new THREE.Mesh(new THREE.BoxGeometry(10, 0.14, 0.48), plankMat);
+        seat.position.set(0, 0.45 + tier * 0.42, -tier * 0.45);
+        seat.castShadow = true;
+        seat.receiveShadow = true;
+        bleacherGroup.add(seat);
+      }
+
+      for (let s = -4; s <= 4; s += 4) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.3, 1.3), frameMat);
+        leg.position.set(s, 0.65, -0.45);
+        bleacherGroup.add(leg);
+      }
+
+      environmentGroup.add(bleacherGroup);
+    }
+
+    createSideBleachers(-halfArena + 1.7, Math.PI / 2);
+    createSideBleachers(halfArena - 1.7, -Math.PI / 2);
+
+    // Wall Championship Banners
+    const bannerColors = [0xdc2626, 0x2563eb, 0xf59e0b, 0x16a34a];
+    bannerColors.forEach((col, idx) => {
+      const banner = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, 2.3, 0.05),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.65 })
+      );
+      banner.position.set(-6 + idx * 4, 5.8, -halfArena + 0.45);
+      environmentGroup.add(banner);
+    });
+
+    // ============================================================================
+    // 7. CENTRAL DISPLAY PEDESTAL & GLTF/DRACO MODEL LOADING
+    // ============================================================================
+    const pedestalGroup = new THREE.Group();
+    scene.add(pedestalGroup); // Kept visible in both VR & AR so model stands on something solid
+
+    const pedBaseMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(CONFIG.pedestalRadius * 1.12, CONFIG.pedestalRadius * 1.2, 0.16, 32),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 })
+    );
+    pedBaseMesh.position.y = 0.08;
+    pedBaseMesh.receiveShadow = true;
+    pedBaseMesh.castShadow = true;
+    pedestalGroup.add(pedBaseMesh);
+
+    const pedBodyMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(CONFIG.pedestalRadius, CONFIG.pedestalRadius * 1.05, CONFIG.pedestalHeight - 0.16, 32),
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25, metalness: 0.15 })
+    );
+    pedBodyMesh.position.y = 0.16 + (CONFIG.pedestalHeight - 0.16) / 2;
+    pedBodyMesh.receiveShadow = true;
+    pedBodyMesh.castShadow = true;
+    pedestalGroup.add(pedBodyMesh);
+
+    // Glowing accent ring on pedestal top
+    const pedRing = new THREE.Mesh(
+      new THREE.TorusGeometry(CONFIG.pedestalRadius * 0.98, 0.025, 12, 36),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6 })
+    );
+    pedRing.rotation.x = Math.PI / 2;
+    pedRing.position.y = CONFIG.pedestalHeight;
+    pedestalGroup.add(pedRing);
+
+    // Static Physics Cylinder for Pedestal
+    const pedestalBody = new CANNON.Body({
+      mass: 0,
+      material: propMat,
+      shape: new CANNON.Cylinder(CONFIG.pedestalRadius, CONFIG.pedestalRadius * 1.1, CONFIG.pedestalHeight, 20)
+    });
+    pedestalBody.position.set(0, CONFIG.pedestalHeight / 2, 0);
+    world.addBody(pedestalBody);
+
+    // Load compressed model.glb via GLTFLoader + DRACOLoader
+    let loadedModelRoot = null;
+
+    function createFallbackTrophy() {
+      const trophyGroup = new THREE.Group();
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        metalness: 0.85,
+        roughness: 0.2
+      });
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.18, 20), lowerWallMat);
+      base.position.y = 0.09;
+      trophyGroup.add(base);
+
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.12, 0.42, 16), goldMat);
+      stem.position.y = 0.38;
+      trophyGroup.add(stem);
+
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.14, 0.55, 24), goldMat);
+      cup.position.y = 0.85;
+      trophyGroup.add(cup);
+
+      trophyGroup.traverse((c) => {
+        if (c.isMesh) {
+          c.castShadow = true;
+          c.receiveShadow = true;
+        }
+      });
+
+      trophyGroup.position.set(0, CONFIG.pedestalHeight, 0);
+      scene.add(trophyGroup);
+      loadedModelRoot = trophyGroup;
+    }
+
+    function loadPedestalModel() {
+      // Sandboxed blob: or data: previews cannot resolve relative file paths via fetch/Request
+      const isBlobOrData = window.location.protocol === 'blob:' || window.location.protocol === 'data:';
+      if (isBlobOrData) {
+        createFallbackTrophy();
+        setStatus('Gym Ready • Fallback Trophy (model.glb missing)', true);
+        return;
+      }
+
+      const dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.setDRACOLoader(dracoLoader);
+
+      let modelUrl = 'model.glb';
+      try {
+        modelUrl = new URL('model.glb', window.location.href).href;
+      } catch (e) {
+        createFallbackTrophy();
+        setStatus('Gym Ready • Fallback Trophy (model.glb missing)', true);
+        dracoLoader.dispose();
+        return;
+      }
+
+      try {
+        gltfLoader.load(
+          modelUrl,
+          (gltf) => {
+            const model = gltf.scene;
+
+            // Compute bounding box to scale uniformly to ~1.2 meters tall
+            const box = new THREE.Box3().setFromObject(model);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+
+            const height = size.y > 0.0001 ? size.y : 1.0;
+            const scale = CONFIG.targetModelHeight / height;
+            model.scale.setScalar(scale);
+
+            // Recompute scaled bounds to center X/Z and place bottom at pedestal top
+            model.updateMatrixWorld(true);
+            const scaledBox = new THREE.Box3().setFromObject(model);
+            const center = new THREE.Vector3();
+            scaledBox.getCenter(center);
+
+            model.position.x = -center.x;
+            model.position.z = -center.z;
+            model.position.y = CONFIG.pedestalHeight - scaledBox.min.y;
+
+            model.traverse((child) => {
+              if (child.isMesh) {
+                child.castShadow = true;
+                child.receiveShadow = true;
+              }
+            });
+
+            scene.add(model);
+            loadedModelRoot = model;
+            setStatus('Gym Ready • model.glb loaded (1.2m)');
+            dracoLoader.dispose();
+          },
+          undefined,
+          (err) => {
+            console.warn('model.glb not found or failed to load; showing fallback trophy.', err);
+            createFallbackTrophy();
+            setStatus('Gym Ready • Fallback Trophy (model.glb missing)', true);
+            dracoLoader.dispose();
+          }
+        );
+      } catch (err) {
+        console.warn('GLTFLoader synchronous error; showing fallback trophy.', err);
+        createFallbackTrophy();
+        setStatus('Gym Ready • Fallback Trophy (model.glb missing)', true);
+        dracoLoader.dispose();
+      }
+    }
+
+    loadPedestalModel();
+
+    // ============================================================================
+    // 8. BOUNCY BALLS & INTERACTIVE GYM PROPS
+    // ============================================================================
+    function spawnBouncyBall(position, velocity, radius = 0.24, isThrown = false) {
+      const tex = ballTextures[Math.floor(Math.random() * ballTextures.length)];
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 24, 18),
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.45,
+          metalness: 0.05
+        })
+      );
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.position.copy(position);
+      scene.add(mesh);
+
+      const body = new CANNON.Body({
+        mass: 0.65,
+        material: ballMat,
+        shape: new CANNON.Sphere(radius),
+        linearDamping: 0.08,
+        angularDamping: 0.12
+      });
+      body.position.set(position.x, position.y, position.z);
+      if (velocity) {
+        body.velocity.set(velocity.x, velocity.y, velocity.z);
+      }
+      world.addBody(body);
+
+      const item = { mesh, body };
+      dynamicObjects.push(item);
+
+      // Enforce 15 thrown ball FIFO limit
+      if (isThrown) {
+        thrownBalls.push(item);
+        if (thrownBalls.length > CONFIG.maxThrownBalls) {
+          const oldest = thrownBalls.shift();
+          scene.remove(oldest.mesh);
+          oldest.mesh.geometry.dispose();
+          oldest.mesh.material.dispose();
+          world.removeBody(oldest.body);
+          const idx = dynamicObjects.indexOf(oldest);
+          if (idx !== -1) dynamicObjects.splice(idx, 1);
+        }
+      }
+
+      return item;
+    }
+
+    function spawnGymCone(x, y, z, colorHex) {
+      const height = 0.52;
+      const radius = 0.18;
+      const coneGroup = new THREE.Group();
+
+      const coneMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(radius * 0.85, height, 16),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.5 })
+      );
+      coneMesh.castShadow = true;
+      coneMesh.receiveShadow = true;
+      coneGroup.add(coneMesh);
+
+      const baseMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(radius * 2.1, 0.05, radius * 2.1),
+        new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.6 })
+      );
+      baseMesh.position.y = -height / 2 + 0.025;
+      coneGroup.add(baseMesh);
+
+      coneGroup.position.set(x, y, z);
+      scene.add(coneGroup);
+
+      const body = new CANNON.Body({
+        mass: 0.45,
+        material: propMat,
+        shape: new CANNON.Cylinder(0.05, radius, height, 12),
+        linearDamping: 0.15,
+        angularDamping: 0.2
+      });
+      body.position.set(x, y, z);
+      world.addBody(body);
+
+      dynamicObjects.push({ mesh: coneGroup, body });
+    }
+
+    // Spawn initial bouncy balls scattered across the gym floor
+    const initialBalls = [
+      { pos: new THREE.Vector3(-2.5, 2.2, 2.5), r: 0.24 },
+      { pos: new THREE.Vector3(2.8, 3.0, 2.2), r: 0.26 },
+      { pos: new THREE.Vector3(-3.2, 1.8, -2.8), r: 0.24 },
+      { pos: new THREE.Vector3(3.1, 2.5, -3.1), r: 0.22 },
+      { pos: new THREE.Vector3(0.0, 3.4, -3.6), r: 0.28 },
+      { pos: new THREE.Vector3(-1.6, 1.5, 4.2), r: 0.22 },
+      { pos: new THREE.Vector3(1.9, 2.0, 4.0), r: 0.24 }
+    ];
+    initialBalls.forEach((b) => spawnBouncyBall(b.pos, null, b.r, false));
+
+    // Spawn two rows of training cones that can be knocked over
+    const coneColors = [0xf97316, 0x3b82f6, 0xeab308, 0x22c55e];
+    for (let i = 0; i < 4; i++) {
+      spawnGymCone(-4.5 + i * 1.1, 0.3, -5.2, coneColors[i % coneColors.length]);
+      spawnGymCone(1.5 + i * 1.1, 0.3, -5.2, coneColors[(i + 1) % coneColors.length]);
+    }
+
+    // ============================================================================
+    // 9. THIRD-PERSON PLAYER CHARACTER & PHYSICS BODY (PHONE / DESKTOP MODE)
+    // ============================================================================
+    const playerGroup = new THREE.Group();
+    scene.add(playerGroup);
+
+    // Stylized sporty athlete avatar
+    const jerseyMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.55 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.45, 8, 16), jerseyMat);
+    torso.position.y = 1.02;
+    torso.castShadow = true;
+    playerGroup.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), skinMat);
+    head.position.y = 1.56;
+    head.castShadow = true;
+    playerGroup.add(head);
+
+    // Visor / headband to clearly show forward facing direction (-Z)
+    const headband = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.08, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0xffffff })
+    );
+    headband.position.set(0, 1.6, -0.1);
+    playerGroup.add(headband);
+
+    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.42, 6, 10), shortsMat);
+    leftLeg.position.set(-0.12, 0.42, 0);
+    leftLeg.castShadow = true;
+    playerGroup.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.42, 6, 10), shortsMat);
+    rightLeg.position.set(0.12, 0.42, 0);
+    rightLeg.castShadow = true;
+    playerGroup.add(rightLeg);
+
+    const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), shoeMat);
+    leftShoe.position.set(-0.12, 0.08, -0.04);
+    playerGroup.add(leftShoe);
+
+    const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), shoeMat);
+    rightShoe.position.set(0.12, 0.08, -0.04);
+    playerGroup.add(rightShoe);
+
+    // Player Physics Body (Sphere base + upright lock so it slides smoothly & jumps)
+    const playerRadius = 0.38;
+    const playerBody = new CANNON.Body({
+      mass: 65,
+      material: playerMat,
+      shape: new CANNON.Sphere(playerRadius),
+      fixedRotation: true,
+      linearDamping: 0.05,
+      allowSleep: false
+    });
+    playerBody.position.set(0, playerRadius + 0.05, 5.5);
+    world.addBody(playerBody);
+
+    let playerYaw = 0;
+    let walkAnimTime = 0;
+
+    function isPlayerGrounded() {
+      // Check height near ground or pedestal top
+      const pos = playerBody.position;
+      if (pos.y <= playerRadius + 0.12) return true;
+      const distToCenter = Math.hypot(pos.x, pos.z);
+      if (distToCenter < CONFIG.pedestalRadius + 0.2 && Math.abs(pos.y - (CONFIG.pedestalHeight + playerRadius)) < 0.15) {
+        return true;
+      }
+      return false;
+    }
+
+    function triggerPlayerJump() {
+      if (state.xrMode === 'none') {
+        if (isPlayerGrounded()) {
+          playerBody.velocity.y = CONFIG.jumpVelocity;
+        }
+      } else if (state.xrMode === 'vr') {
+        if (xrVerticalVel === 0 && rig.position.y <= 0.02) {
+          xrVerticalVel = CONFIG.jumpVelocity * 0.85;
+        }
+      }
+    }
+
+    function throwBallFromPlayer() {
+      if (state.xrMode !== 'none') return;
+      const forward = new THREE.Vector3(-Math.sin(playerYaw), 0, -Math.cos(playerYaw)).normalize();
+      const spawnPos = new THREE.Vector3(
+        playerBody.position.x + forward.x * 0.65,
+        playerBody.position.y + 0.95,
+        playerBody.position.z + forward.z * 0.65
+      );
+      const launchVel = new THREE.Vector3(
+        forward.x * CONFIG.throwSpeed,
+        4.2,
+        forward.z * CONFIG.throwSpeed
+      );
+      spawnBouncyBall(spawnPos, launchVel, 0.23, true);
+    }
+
+    // ============================================================================
+    // 10. MOBILE TOUCH CONTROLS (NIPPLEJS + RIGHT-SCREEN ORBIT + BUTTONS)
+    // ============================================================================
+    const joystickZone = document.getElementById('joystick-zone');
+    const cameraZone = document.getElementById('camera-zone');
+    const btnJump = document.getElementById('btn-jump');
+    const btnThrow = document.getElementById('btn-throw');
+
+    // Initialize NippleJS dynamic/semi joystick on bottom-left (safe guard if CDN delayed)
+    if (window.nipplejs) {
+      const joystick = window.nipplejs.create({
+        zone: joystickZone,
+        mode: 'semi',
+        catchDistance: 120,
+        color: '#38bdf8',
+        size: 110,
+        position: { left: '85px', bottom: '85px' }
+      });
+
+      joystick.on('move', (evt, data) => {
+        if (!data || !data.vector) return;
+        // NippleJS vector: x is right (+1), y is up (+1)
+        state.moveInput.x = data.vector.x;
+        state.moveInput.z = -data.vector.y;
+      });
+
+      joystick.on('end', () => {
+        state.moveInput.x = 0;
+        state.moveInput.z = 0;
+      });
+    }
+
+    function handleCamPointerDown(e) {
+      if (state.xrMode !== 'none') return;
+      state.isDraggingCam = true;
+      state.dragPointerId = e.pointerId;
+      state.lastPointer.x = e.clientX;
+      state.lastPointer.y = e.clientY;
+    }
+
+    function handleCamPointerMove(e) {
+      if (!state.isDraggingCam || e.pointerId !== state.dragPointerId) return;
+      const dx = e.clientX - state.lastPointer.x;
+      const dy = e.clientY - state.lastPointer.y;
+      state.lastPointer.x = e.clientX;
+      state.lastPointer.y = e.clientY;
+
+      state.camYaw -= dx * 0.0065;
+      state.camPitch = THREE.MathUtils.clamp(state.camPitch + dy * 0.0055, 0.08, 1.15);
+    }
+
+    function handleCamPointerUp(e) {
+      if (e.pointerId === state.dragPointerId) {
+        state.isDraggingCam = false;
+        state.dragPointerId = null;
+      }
+    }
+
+    cameraZone.addEventListener('pointerdown', handleCamPointerDown);
+    window.addEventListener('pointermove', handleCamPointerMove);
+    window.addEventListener('pointerup', handleCamPointerUp);
+    window.addEventListener('pointercancel', handleCamPointerUp);
+
+    // Action Buttons (Pointer events work cleanly with multi-touch while walking)
+    btnJump.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      btnJump.classList.add('pressed');
+      triggerPlayerJump();
+    });
+    btnJump.addEventListener('pointerup', () => btnJump.classList.remove('pressed'));
+    btnJump.addEventListener('pointerleave', () => btnJump.classList.remove('pressed'));
+
+    btnThrow.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      btnThrow.classList.add('pressed');
+      throwBallFromPlayer();
+    });
+    btnThrow.addEventListener('pointerup', () => btnThrow.classList.remove('pressed'));
+    btnThrow.addEventListener('pointerleave', () => btnThrow.classList.remove('pressed'));
+
+    // Desktop Keyboard Controls (WASD, Space, F)
+    window.addEventListener('keydown', (e) => {
+      state.keys[e.code] = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        triggerPlayerJump();
+      } else if (e.code === 'KeyF') {
+        throwBallFromPlayer();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      state.keys[e.code] = false;
+    });
+
+    // ============================================================================
+    // 11. WEBXR SUPPORT (VR & AR BUTTONS, CONTROLLERS, PASSTHROUGH & EXIT)
+    // ============================================================================
+    const xrButtonsContainer = document.getElementById('xr-buttons');
+    let xrVerticalVel = 0;
+
+    // Safely attach Three.js VRButton & ARButton only if navigator.xr exists
+    if ('xr' in navigator) {
+      try {
+        const vrButton = VRButton.createButton(renderer);
+        const arButton = ARButton.createButton(renderer, {
+          requiredFeatures: ['local-floor'],
+          optionalFeatures: ['dom-overlay', 'hit-test'],
+          domOverlay: { root: document.body }
+        });
+        xrButtonsContainer.appendChild(vrButton);
+        xrButtonsContainer.appendChild(arButton);
+      } catch (e) {
+        console.warn('WebXR buttons skipped in this environment:', e);
+      }
+    }
+
+    // Create VR controller grips & small indicator spheres inside rig
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    rig.add(controller0);
+    rig.add(controller1);
+
+    const sphereGeo = new THREE.SphereGeometry(0.045, 16, 16);
+    const leftCtrlSphere = new THREE.Mesh(
+      sphereGeo,
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.7 })
+    );
+    const rightCtrlSphere = new THREE.Mesh(
+      sphereGeo,
+      new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.7 })
+    );
+    controller0.add(leftCtrlSphere);
+    controller1.add(rightCtrlSphere);
+
+    function throwBallFromController(controller) {
+      const origin = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      controller.getWorldPosition(origin);
+      controller.getWorldQuaternion(quat);
+
+      // Controllers point along -Z in WebXR
+      const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).normalize();
+      const spawnPos = origin.clone().addScaledVector(direction, 0.18);
+      const launchVel = direction.multiplyScalar(CONFIG.throwSpeed);
+      spawnBouncyBall(spawnPos, launchVel, 0.21, true);
+    }
+
+    function throwBallFromARPhone() {
+      const xrCam = renderer.xr.getCamera();
+      const origin = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      xrCam.getWorldPosition(origin);
+      xrCam.getWorldQuaternion(quat);
+
+      const direction = new THREE.Vector3(0, 0, -1).applyQuaternion(quat).normalize();
+      const spawnPos = origin.clone().addScaledVector(direction, 0.35);
+      const launchVel = direction.multiplyScalar(CONFIG.throwSpeed * 0.85);
+      launchVel.y += 2.2;
+      spawnBouncyBall(spawnPos, launchVel, 0.2, true);
+    }
+
+    // Handle AR screen tap ('select' event on XRSession)
+    function onXRSelect(event) {
+      if (state.xrMode === 'ar') {
+        throwBallFromARPhone();
+      } else if (state.xrMode === 'vr' && event.inputSource) {
+        const ctrl = event.inputSource.handedness === 'left' ? controller0 : controller1;
+        throwBallFromController(ctrl);
+      }
+    }
+
+    // Poll Meta Quest thumbsticks, triggers & A button every frame in VR mode
+    function updateVRControllers(dt) {
+      const session = renderer.xr.getSession();
+      if (!session) return;
+
+      let moveX = 0;
+      let moveY = 0;
+      let turnX = 0;
+      let buttonA = false;
+
+      for (const source of session.inputSources) {
+        if (!source.gamepad) continue;
+        const gp = source.gamepad;
+        const axes = gp.axes || [];
+        const buttons = gp.buttons || [];
+
+        if (source.handedness === 'left') {
+          moveX = axes[2] !== undefined ? axes[2] : (axes[0] || 0);
+          moveY = axes[3] !== undefined ? axes[3] : (axes[1] || 0);
+        } else if (source.handedness === 'right') {
+          turnX = axes[2] !== undefined ? axes[2] : (axes[0] || 0);
+          // Meta Quest 'A' button is typically index 4
+          if (buttons[4] && buttons[4].pressed) {
+            buttonA = true;
+          }
+        }
+
+        // Trigger button (index 0) throw with edge detection
+        const ctrlIdx = source.handedness === 'left' ? 0 : 1;
+        const triggerPressed = !!(buttons[0] && buttons[0].pressed);
+        if (triggerPressed && !state.prevTrigger[ctrlIdx]) {
+          const ctrlObj = ctrlIdx === 0 ? controller0 : controller1;
+          throwBallFromController(ctrlObj);
+        }
+        state.prevTrigger[ctrlIdx] = triggerPressed;
+      }
+
+      // Snap turn 30 degrees on right thumbstick horizontal flick
+      if (Math.abs(turnX) > 0.65) {
+        if (state.snapTurnReady) {
+          rig.rotation.y -= Math.sign(turnX) * CONFIG.snapTurnAngle;
+          state.snapTurnReady = false;
+        }
+      } else if (Math.abs(turnX) < 0.25) {
+        state.snapTurnReady = true;
+      }
+
+      // A button jump
+      if (buttonA && !state.prevButtonA) {
+        triggerPlayerJump();
+      }
+      state.prevButtonA = buttonA;
+
+      // Apply VR vertical jump physics to rig
+      if (xrVerticalVel !== 0 || rig.position.y > 0) {
+        xrVerticalVel += CONFIG.gravity * dt;
+        rig.position.y += xrVerticalVel * dt;
+        if (rig.position.y <= 0) {
+          rig.position.y = 0;
+          xrVerticalVel = 0;
+        }
+      }
+
+      // Left thumbstick walks smoothly in headset look direction
+      if (Math.hypot(moveX, moveY) > 0.15) {
+        const xrCam = renderer.xr.getCamera();
+        const forward = new THREE.Vector3();
+        xrCam.getWorldDirection(forward);
+        forward.y = 0;
+        if (forward.lengthSq() > 0.0001) forward.normalize();
+
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        rig.position.addScaledVector(forward, -moveY * CONFIG.vrWalkSpeed * dt);
+        rig.position.addScaledVector(right, moveX * CONFIG.vrWalkSpeed * dt);
+
+        const limit = halfArena - 1.0;
+        rig.position.x = THREE.MathUtils.clamp(rig.position.x, -limit, limit);
+        rig.position.z = THREE.MathUtils.clamp(rig.position.z, -limit, limit);
+      }
+    }
+
+    // Enter / Exit VR & AR Session Listeners
+    renderer.xr.addEventListener('sessionstart', () => {
+      const session = renderer.xr.getSession();
+      const isAR = session && session.environmentBlendMode && session.environmentBlendMode !== 'opaque';
+
+      session.addEventListener('select', onXRSelect);
+
+      // Hide third-person character and touch HUD in XR
+      playerGroup.visible = false;
+      hudEl.style.display = 'none';
+
+      // Position rig at player's current location on floor
+      rig.position.set(playerBody.position.x, 0, playerBody.position.z);
+      rig.rotation.set(0, 0, 0);
+      camera.position.set(0, 0, 0);
+      camera.rotation.set(0, 0, 0);
+
+      if (isAR) {
+        state.xrMode = 'ar';
+        // Hide sky, fog, gym ground, and walls for real-room passthrough
+        scene.background = null;
+        scene.fog = null;
+        environmentGroup.visible = false;
+        leftCtrlSphere.visible = false;
+        rightCtrlSphere.visible = false;
+        setStatus('AR Mode Active • Tap screen to throw ball');
+      } else {
+        state.xrMode = 'vr';
+        scene.background = defaultBackground;
+        scene.fog = defaultFog;
+        environmentGroup.visible = true;
+        leftCtrlSphere.visible = true;
+        rightCtrlSphere.visible = true;
+        setStatus('VR Mode Active • Left Stick Walk, Right Snap Turn, Trigger Throw');
+      }
+    });
+
+    renderer.xr.addEventListener('sessionend', () => {
+      state.xrMode = 'none';
+      xrVerticalVel = 0;
+
+      // Restore Phone Mode visuals, sky, fog, ground, decorations, and HUD
+      scene.background = defaultBackground;
+      scene.fog = defaultFog;
+      environmentGroup.visible = true;
+      playerGroup.visible = true;
+      hudEl.style.display = 'block';
+
+      // Reset rig to origin so third-person orbit camera aligns cleanly
+      rig.position.set(0, 0, 0);
+      rig.rotation.set(0, 0, 0);
+
+      setStatus('Phone Mode Restored');
+    });
+
+    // ============================================================================
+    // 12. PHONE & DESKTOP MOVEMENT + THIRD-PERSON CAMERA UPDATE
+    // ============================================================================
+    function updatePhonePlayer(dt) {
+      if (state.xrMode !== 'none') return;
+
+      // Combine touch joystick + keyboard WASD/Arrows
+      let inputX = state.moveInput.x;
+      let inputZ = state.moveInput.z;
+
+      if (state.keys['KeyW'] || state.keys['ArrowUp']) inputZ -= 1;
+      if (state.keys['KeyS'] || state.keys['ArrowDown']) inputZ += 1;
+      if (state.keys['KeyA'] || state.keys['ArrowLeft']) inputX -= 1;
+      if (state.keys['KeyD'] || state.keys['ArrowRight']) inputX += 1;
+
+      const inputVec = new THREE.Vector2(inputX, inputZ);
+      if (inputVec.length() > 1) inputVec.normalize();
+
+      if (inputVec.lengthSq() > 0.002) {
+        // Move relative to camera horizontal yaw
+        const sinYaw = Math.sin(state.camYaw);
+        const cosYaw = Math.cos(state.camYaw);
+
+        const moveX = inputVec.x * cosYaw + inputVec.y * sinYaw;
+        const moveZ = -inputVec.x * sinYaw + inputVec.y * cosYaw;
+
+        playerBody.velocity.x = moveX * CONFIG.phoneWalkSpeed;
+        playerBody.velocity.z = moveZ * CONFIG.phoneWalkSpeed;
+
+        // Smoothly rotate character to face movement direction
+        const targetYaw = Math.atan2(-moveX, -moveZ);
+        let diff = targetYaw - playerYaw;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        playerYaw += diff * Math.min(1, dt * 12);
+
+        // Animate legs while walking
+        walkAnimTime += dt * 11;
+        leftLeg.rotation.x = Math.sin(walkAnimTime) * 0.55;
+        rightLeg.rotation.x = -Math.sin(walkAnimTime) * 0.55;
+      } else {
+        // Crisp stop when joystick released
+        playerBody.velocity.x *= 0.78;
+        playerBody.velocity.z *= 0.78;
+        leftLeg.rotation.x *= 0.8;
+        rightLeg.rotation.x *= 0.8;
+      }
+
+      // Sync visual character mesh with physics body
+      playerGroup.position.set(
+        playerBody.position.x,
+        playerBody.position.y - playerRadius,
+        playerBody.position.z
+      );
+      playerGroup.rotation.y = playerYaw;
+
+      // Third-person orbit camera around player's upper torso
+      const targetLook = new THREE.Vector3(
+        playerGroup.position.x,
+        playerGroup.position.y + 1.35,
+        playerGroup.position.z
+      );
+
+      const horizDist = Math.cos(state.camPitch) * state.camDistance;
+      const vertDist = Math.sin(state.camPitch) * state.camDistance;
+
+      const desiredCamPos = new THREE.Vector3(
+        targetLook.x + Math.sin(state.camYaw) * horizDist,
+        targetLook.y + vertDist,
+        targetLook.z + Math.cos(state.camYaw) * horizDist
+      );
+
+      // Keep camera inside gym walls & above floor
+      const camWallLimit = halfArena - 0.7;
+      desiredCamPos.x = THREE.MathUtils.clamp(desiredCamPos.x, -camWallLimit, camWallLimit);
+      desiredCamPos.z = THREE.MathUtils.clamp(desiredCamPos.z, -camWallLimit, camWallLimit);
+      desiredCamPos.y = Math.max(0.45, desiredCamPos.y);
+
+      camera.position.lerp(desiredCamPos, Math.min(1, dt * 14));
+      camera.lookAt(targetLook);
+    }
+
+    // ============================================================================
+    // 13. RESIZE HANDLING & MAIN RENDER/PHYSICS LOOP
+    // ============================================================================
+    function handleResize() {
+      if (renderer.xr.isPresenting) return;
+      const w = window.innerWidth || document.documentElement.clientWidth || 800;
+      const h = window.innerHeight || document.documentElement.clientHeight || 600;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    }
+
+    window.addEventListener('resize', handleResize);
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Step Cannon-ES physics world
+      world.step(1 / 60, dt, 3);
+
+      // Sync all dynamic physics bodies (bouncy balls, cones) to Three.js meshes
+      for (let i = 0; i < dynamicObjects.length; i++) {
+        const obj = dynamicObjects[i];
+        obj.mesh.position.copy(obj.body.position);
+        obj.mesh.quaternion.copy(obj.body.quaternion);
+      }
+
+      // Gently rotate pedestal trophy/model for visual polish
+      if (loadedModelRoot) {
+        loadedModelRoot.rotation.y += dt * 0.45;
+      }
+
+      // Update active control mode
+      if (state.xrMode === 'vr') {
+        updateVRControllers(dt);
+      } else if (state.xrMode === 'none') {
+        updatePhonePlayer(dt);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // Start immediately (module scripts execute after DOM is parsed; don't miss 'load' if already fired)
+    handleResize();
+    renderer.setAnimationLoop(animate);
+  </script>
+</body>
+</html>
